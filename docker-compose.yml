@@ -1,0 +1,13 @@
+services:
+  bible-bot:
+    build: .
+    container_name: daily_bible_verse_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - bot_data:/app/data
+
+volumes:
+  bot_data:
+    driver: local
