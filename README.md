@@ -167,3 +167,4 @@ sudo systemctl enable bible-bot
 sudo systemctl start bible-bot
 sudo systemctl status bible-bot
 ```
+# daily-bible-verse-bot
