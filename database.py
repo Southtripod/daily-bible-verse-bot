@@ -26,6 +26,8 @@ class Database:
         """Creates tables and indexes if they don't already exist."""
         with self.get_connection() as conn:
             cursor = conn.cursor()
+            cursor.execute("PRAGMA journal_mode = WAL")
+            cursor.execute("PRAGMA synchronous = NORMAL")
 
             # Users table
             cursor.execute(

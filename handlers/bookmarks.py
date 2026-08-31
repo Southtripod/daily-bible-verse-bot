@@ -5,6 +5,7 @@ from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
 from database import db
 from bible_service import bible_service
+from handlers.common import safe_send_or_edit_text
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +15,7 @@ PER_PAGE = 3
 async def bookmarks_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE, page: int = 1
 ) -> None:
-    """Displays user's saved favorite Bible verses."""
+    """Displays user's saved favorite Bible verses with seamless photo/text support."""
     user_id = update.effective_user.id if update.effective_user else 0
     if not user_id:
         return
@@ -22,25 +23,21 @@ async def bookmarks_command(
     total_count = db.get_bookmark_count(user_id)
     if total_count == 0:
         msg_text = (
-            "⭐ <b>You don't have any saved bookmarks yet!</b>\n\n"
-            "Whenever you see an inspiring verse, tap the <b>'⭐ Bookmark'</b> button under it "
-            "or type <code>/save &lt;reference&gt;</code> to save it here for later reflection."
+            "⭐ <b>Your Spiritual Treasury is currently empty!</b>\n\n"
+            "Whenever you encounter holy scripture that inspires your prayer, tap the <b>'⭐ Save to Treasury'</b> button under it "
+            "or type <code>/save &lt;reference&gt;</code> to keep it here for prayer and meditation."
         )
         keyboard = InlineKeyboardMarkup(
             [
-                [InlineKeyboardButton("📖 Today's Verse", callback_data="btn_today")],
+                [InlineKeyboardButton("☀️ Today's Verse & Icon", callback_data="btn_today")],
                 [InlineKeyboardButton("🔙 Main Menu", callback_data="btn_main_menu")],
             ]
         )
-        if update.message:
-            await update.message.reply_text(
-                msg_text, parse_mode="HTML", reply_markup=keyboard
-            )
-        elif update.callback_query:
-            await update.callback_query.answer()
-            await update.callback_query.edit_message_text(
-                msg_text, parse_mode="HTML", reply_markup=keyboard
-            )
+        await safe_send_or_edit_text(
+            update=update,
+            text=msg_text,
+            reply_markup=keyboard,
+        )
         return
 
     total_pages = (total_count + PER_PAGE - 1) // PER_PAGE
@@ -48,7 +45,7 @@ async def bookmarks_command(
     offset = (page - 1) * PER_PAGE
     items = db.get_bookmarks(user_id, limit=PER_PAGE, offset=offset)
 
-    lines = [f"⭐ <b>Your Saved Verses ({total_count} total) — Page {page}/{total_pages}</b>\n"]
+    lines = [f"⭐ <b>Your Spiritual Treasury ({total_count} saved verses) — Page {page}/{total_pages}</b>\n"]
     for i, item in enumerate(items, start=offset + 1):
         ref = item.get("reference", "")
         text = " ".join(item.get("verse_text", "").split())
@@ -65,24 +62,16 @@ async def bookmarks_command(
     keyboard = [
         nav_row,
         [
-            InlineKeyboardButton("🎲 Random Verse", callback_data="btn_random"),
+            InlineKeyboardButton("🎲 Random Scripture", callback_data="btn_random"),
             InlineKeyboardButton("🔙 Main Menu", callback_data="btn_main_menu"),
         ],
     ]
 
-    if update.message:
-        await update.message.reply_text(
-            text="\n".join(lines),
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
-    elif update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(
-            text="\n".join(lines),
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
+    await safe_send_or_edit_text(
+        update=update,
+        text="\n".join(lines),
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
 
 
 async def save_command(
@@ -126,7 +115,7 @@ async def save_command(
 async def bookmark_toggle_callback(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Handles the 1-click Bookmark / Unbookmark inline button."""
+    """Handles the 1-click Bookmark / Unbookmark inline button with instant response."""
     query = update.callback_query
     if not query or not query.data:
         return
@@ -138,11 +127,15 @@ async def bookmark_toggle_callback(
     data = query.data
     if data.startswith("bm:"):
         ref = data.split("bm:", 1)[1]
+        try:
+            await query.answer("⭐ Saved to Bookmarks!")
+        except Exception:
+            pass
+
         verse = await bible_service.get_verse_by_reference(ref)
         text = verse.clean_text() if verse else ""
         trans = verse.translation if verse else "WEB"
         db.add_bookmark(user_id, ref, text, trans)
-        await query.answer("⭐ Saved to Bookmarks!")
 
         # Update button label to "❤️ Saved"
         if query.message and query.message.reply_markup:
@@ -159,14 +152,21 @@ async def bookmark_toggle_callback(
                     else:
                         new_row.append(btn)
                 new_kb.append(new_row)
-            await query.edit_message_reply_markup(
-                reply_markup=InlineKeyboardMarkup(new_kb)
-            )
+            try:
+                await query.edit_message_reply_markup(
+                    reply_markup=InlineKeyboardMarkup(new_kb)
+                )
+            except Exception:
+                pass
 
     elif data.startswith("unbm:"):
         ref = data.split("unbm:", 1)[1]
+        try:
+            await query.answer("Removed from Bookmarks.")
+        except Exception:
+            pass
+
         db.remove_bookmark(user_id, ref)
-        await query.answer("Removed from Bookmarks.")
 
         # Update button label to "⭐ Bookmark"
         if query.message and query.message.reply_markup:
@@ -183,9 +183,12 @@ async def bookmark_toggle_callback(
                     else:
                         new_row.append(btn)
                 new_kb.append(new_row)
-            await query.edit_message_reply_markup(
-                reply_markup=InlineKeyboardMarkup(new_kb)
-            )
+            try:
+                await query.edit_message_reply_markup(
+                    reply_markup=InlineKeyboardMarkup(new_kb)
+                )
+            except Exception:
+                pass
 
     elif data.startswith("bm_pg:"):
         page_num = int(data.split("bm_pg:")[1])

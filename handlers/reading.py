@@ -3,6 +3,7 @@
 import logging
 import datetime
 import random
+import asyncio
 from typing import Optional
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
@@ -20,6 +21,7 @@ from bible_books import (
     get_daily_reading_plan,
 )
 from bible_service import bible_service, BibleChapter
+from handlers.common import safe_send_or_edit_text
 
 logger = logging.getLogger(__name__)
 
@@ -355,7 +357,6 @@ async def reading_menu_command(
     # Check if arguments were passed (e.g. /read John 3)
     if context and context.args:
         args_text = " ".join(context.args).strip()
-        # Parse book and optional chapter
         parts = args_text.rsplit(" ", 1)
         if len(parts) == 2 and parts[1].isdigit():
             book_query = parts[0]
@@ -383,10 +384,10 @@ async def reading_menu_command(
     streak = progress.get("plan_streak", 0) if progress else 0
 
     hub_text = (
-        "📖 <b>Bible Reading Hub & Reader</b>\n\n"
-        "Immerse yourself in Scripture chapter by chapter. Browse the Old and New Testaments, "
-        "follow your Daily Reading Plan, or resume where you left off.\n\n"
-        "📊 <b>Your Reading Activity:</b>\n"
+        "☦️ <b>Holy Scripture Reading Hub & Reader</b>\n\n"
+        "Immerse yourself in the Holy Word of God chapter by chapter. Browse the Old and New Testaments, "
+        "follow your Daily Orthodox Reading Plan, or resume where you left off.\n\n"
+        "📊 <b>Your Spiritual Activity:</b>\n"
         f"• <b>Last Position:</b> {last_book} {last_ch}\n"
         f"• <b>Chapters Read:</b> <code>{ch_count}</code>\n"
         f"• <b>Daily Plan Streak:</b> <code>{streak} day(s) 🔥</code>\n\n"
@@ -394,20 +395,11 @@ async def reading_menu_command(
     )
 
     keyboard = build_reading_hub_keyboard(user_id)
-
-    if update.message:
-        await update.message.reply_text(
-            text=hub_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
-    elif update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(
-            text=hub_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
+    await safe_send_or_edit_text(
+        update=update,
+        text=hub_text,
+        reply_markup=keyboard,
+    )
 
 
 async def reading_plan_command(
@@ -439,20 +431,11 @@ async def reading_plan_command(
     )
 
     keyboard = build_reading_plan_keyboard(plan, day_of_year)
-
-    if update.message:
-        await update.message.reply_text(
-            text=plan_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
-    elif update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(
-            text=plan_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
+    await safe_send_or_edit_text(
+        update=update,
+        text=plan_text,
+        reply_markup=keyboard,
+    )
 
 
 async def show_chapter_reader(
@@ -462,7 +445,13 @@ async def show_chapter_reader(
     chapter: int,
     page: int = 1,
 ) -> None:
-    """Fetches and renders a chapter page with navigation controls."""
+    """Fetches and renders a chapter page with navigation controls and background prefetching."""
+    if update.callback_query:
+        try:
+            await update.callback_query.answer()
+        except Exception:
+            pass
+
     user_id = update.effective_user.id if update.effective_user else 0
     user = db.get_user(user_id) if user_id else None
     translation = user.get("preferred_translation", "web") if user else "web"
@@ -473,19 +462,12 @@ async def show_chapter_reader(
         keyboard = InlineKeyboardMarkup(
             [[InlineKeyboardButton("📖 Reading Hub", callback_data="rd_hub")]]
         )
-        if update.message:
-            await update.message.reply_text(error_text, parse_mode="HTML", reply_markup=keyboard)
-        elif update.callback_query:
-            await update.callback_query.answer()
-            await update.callback_query.edit_message_text(error_text, parse_mode="HTML", reply_markup=keyboard)
+        await safe_send_or_edit_text(update, error_text, keyboard)
         return
 
     chapter = max(1, min(chapter, book.chapters))
 
-    # Send temporary status if callback
-    if update.callback_query:
-        await update.callback_query.answer()
-
+    # Fast fetch chapter (instant if in memory cache)
     chapter_data = await bible_service.get_chapter(
         book_query=book.id, chapter_num=chapter, translation=translation
     )
@@ -495,11 +477,13 @@ async def show_chapter_reader(
         keyboard = InlineKeyboardMarkup(
             [[InlineKeyboardButton("📖 Reading Hub", callback_data="rd_hub")]]
         )
-        if update.message:
-            await update.message.reply_text(error_text, parse_mode="HTML", reply_markup=keyboard)
-        elif update.callback_query:
-            await update.callback_query.edit_message_text(error_text, parse_mode="HTML", reply_markup=keyboard)
+        await safe_send_or_edit_text(update, error_text, keyboard)
         return
+
+    # Trigger background prefetching for adjacent chapters so next clicks are 0ms instant
+    asyncio.create_task(
+        bible_service.prefetch_adjacent_chapters(book.id, chapter, translation)
+    )
 
     # Record progress in database
     if user_id:
@@ -526,29 +510,25 @@ async def show_chapter_reader(
         is_bookmarked=is_bm,
     )
 
-    if update.message:
-        await update.message.reply_text(
-            text=page_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-            disable_web_page_preview=True,
-        )
-    elif update.callback_query:
-        await update.callback_query.edit_message_text(
-            text=page_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-            disable_web_page_preview=True,
-        )
+    await safe_send_or_edit_text(
+        update=update,
+        text=page_text,
+        reply_markup=keyboard,
+    )
 
 
 async def reading_callback_handler(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    """Router for all 'rd_' callback queries."""
+    """Router for all 'rd_' callback queries with instant acknowledgement."""
     query = update.callback_query
     if not query or not query.data:
         return
+
+    try:
+        await query.answer()
+    except Exception:
+        pass
 
     data = query.data
     user_id = update.effective_user.id if update.effective_user else 0
@@ -569,9 +549,15 @@ async def reading_callback_handler(
         res = db.complete_daily_reading_plan(user_id, now_str)
         streak = res.get("streak", 1)
         if res.get("already_completed"):
-            await query.answer("✅ You've already completed today's reading! Keep it up!", show_alert=True)
+            try:
+                await query.answer("✅ You've already completed today's reading! Keep it up!", show_alert=True)
+            except Exception:
+                pass
         else:
-            await query.answer(f"🎉 Awesome! Reading plan completed for today! Streak: {streak} days 🔥", show_alert=True)
+            try:
+                await query.answer(f"🎉 Awesome! Reading plan completed for today! Streak: {streak} days 🔥", show_alert=True)
+            except Exception:
+                pass
         await reading_plan_command(update, context)
         return
 
@@ -592,12 +578,7 @@ async def reading_callback_handler(
         }
         text = t_titles.get(t_type, "📚 <b>Browse Books</b>")
         keyboard = build_testament_keyboard(t_type)
-        await query.answer()
-        await query.edit_message_text(
-            text=text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
+        await safe_send_or_edit_text(update, text, keyboard)
         return
 
     # 6. Category books list (rd_cat:<ot|nt>:<cat_idx>)
@@ -607,11 +588,10 @@ async def reading_callback_handler(
             testament = parts[1]
             cat_idx = int(parts[2])
             cat_name, keyboard = build_category_books_keyboard(testament, cat_idx)
-            await query.answer()
-            await query.edit_message_text(
-                text=f"📚 <b>{cat_name}</b>\n\nSelect a book to read chapters:",
-                parse_mode="HTML",
-                reply_markup=keyboard,
+            await safe_send_or_edit_text(
+                update,
+                f"📚 <b>{cat_name}</b>\n\nSelect a book to read chapters:",
+                keyboard,
             )
             return
 
@@ -624,15 +604,14 @@ async def reading_callback_handler(
             book = get_book_by_id(book_id)
             if book:
                 keyboard = build_chapters_keyboard(book, page)
-                await query.answer()
-                await query.edit_message_text(
-                    text=(
+                await safe_send_or_edit_text(
+                    update,
+                    (
                         f"📖 <b>{book.name}</b> <i>({book.chapters} Chapters)</i>\n"
                         f"Category: {book.category} | Testament: {book.testament}\n\n"
                         "<i>Select a chapter number to begin reading:</i>"
                     ),
-                    parse_mode="HTML",
-                    reply_markup=keyboard,
+                    keyboard,
                 )
                 return
 
@@ -664,8 +643,9 @@ async def reading_callback_handler(
                 verse_text=f"Chapter {chapter} of {book_name}",
                 translation=translation,
             )
-            await query.answer(f"⭐ Saved {ref_str} to your bookmarks!", show_alert=False)
+            try:
+                await query.answer(f"⭐ Saved {ref_str} to your bookmarks!", show_alert=False)
+            except Exception:
+                pass
             await show_chapter_reader(update, context, book_id, chapter, 1)
             return
-
-    await query.answer()

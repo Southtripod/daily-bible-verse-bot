@@ -167,4 +167,29 @@ sudo systemctl enable bible-bot
 sudo systemctl start bible-bot
 sudo systemctl status bible-bot
 ```
-# daily-bible-verse-bot
+
+---
+
+## 🚀 24/7 Free Cloud Hosting (Render + UptimeRobot)
+
+1. **Push your repository to GitHub**:
+   - Ensure `keep_alive.py` and `Procfile` are included.
+
+2. **Deploy on Render**:
+   - Go to [render.com](https://render.com) and create a **Web Service** connected to your repository.
+   - Set **Runtime** to `Python 3` (or Docker).
+   - Set **Build Command**: `pip install -r requirements.txt`
+   - Set **Start Command**: `python main.py`
+   - Add your Environment Variables under **Environment** (e.g. `TELEGRAM_BOT_TOKEN`).
+
+3. **Set up UptimeRobot to Keep it Awake 24/7**:
+   - Go to [uptimerobot.com](https://uptimerobot.com) and create a free account.
+   - Click **Add New Monitor**.
+   - Monitor Type: `HTTP(s)`
+   - Friendly Name: `Daily Bible Verse Bot`
+   - URL (or IP): `https://your-service-name.onrender.com/` (or `https://your-service-name.onrender.com/health`)
+   - Monitoring Interval: `Every 5 minutes`
+   - Click **Create Monitor**.
+
+UptimeRobot will ping your Render service every 5 minutes, keeping it active and preventing the free tier from going to sleep!
+

@@ -1,149 +1,401 @@
-"""Image service for sourcing high-resolution Christian religious imagery (sermons, churches, Bibles, crosses, stained glass)."""
+"""Image service for sourcing strictly authentic Byzantine and Orthodox Christian iconography."""
 
 import random
 import logging
+from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-# Curated religious Christian imagery (Sermons, Holy Bibles, Cathedrals, Pulpits, Stained Glass, Crosses, Altar Candles)
-CHRISTIAN_THEME_IMAGES: dict[str, list[str]] = {
-    # ✝️ Cross, Faith & Salvation
+WALLPAPERS_DIR = Path(__file__).resolve().parent / "data" / "wallpapers"
+
+# Curated strictly authentic Byzantine, Greek, Russian, and Ethiopian Orthodox Icons
+# (Christ Pantocrator, Theotokos of Vladimir, Virgin Eleousa, Holy Trinity, Anastasis, Saint George, Crucifixion)
+ORTHODOX_ICONS: dict[str, list[dict[str, str]]] = {
+    # ☦️ Faith, Salvation & Christ Pantocrator
     "Faith": [
-        "https://images.unsplash.com/photo-1529070538774-1843cb3265df?w=1080&auto=format&fit=crop&q=85",  # Sacred wooden cross in quiet chapel
-        "https://images.unsplash.com/photo-1514897575457-c4db467cf78e?w=1080&auto=format&fit=crop&q=85",  # Christian cross in warm sanctuary light
-        "https://images.unsplash.com/photo-1520072959219-c595dc870360?w=1080&auto=format&fit=crop&q=85",  # Cross silhouette in cathedral window
-        "https://images.unsplash.com/photo-1507692049790-de58290a4334?w=1080&auto=format&fit=crop&q=85",  # Stone cross & sacred architecture
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Christ Pantocrator Blessing (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_holy_trinity_orthodox.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2016.32/2016.32_web.jpg",
+            "title": "The Holy Trinity (Orthodox Icon)",
+        },
+        {
+            "filename": "icon_staurotheke_true_cross.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DT119.jpg",
+            "title": "The Byzantine Staurotheke & True Cross",
+        },
+        {
+            "filename": "icon_saint_demetrios_byzantine.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/cl/web-large/DT11266.jpg",
+            "title": "Saint Demetrios of Thessaloniki (Byzantine Icon)",
+        },
     ],
-    # 🕊️ Peace & Prayer
-    "Peace": [
-        "https://images.unsplash.com/photo-1438032005730-c779502df39b?w=1080&auto=format&fit=crop&q=85",  # Peaceful church sanctuary with pews and glowing altar
-        "https://images.unsplash.com/photo-1518241353330-0f7941c2d9b5?w=1080&auto=format&fit=crop&q=85",  # Sacred church prayer candles glowing softly
-        "https://images.unsplash.com/photo-1563245372-f21724e3856d?w=1080&auto=format&fit=crop&q=85",  # Candlelight vigil in church sanctuary
-        "https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=1080&auto=format&fit=crop&q=85",  # Sunlight streaming through church pews
-    ],
-    # ❤️ Love & Grace
+    # ❤️ Love, Theotokos & Divine Compassion
     "Love": [
-        "https://images.unsplash.com/photo-1544717305-2782549b5136?w=1080&auto=format&fit=crop&q=85",  # Open Holy Bible with reading glasses in warm light
-        "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=1080&auto=format&fit=crop&q=85",  # Classical Christian sacred painting
-        "https://images.unsplash.com/photo-1519817650390-64a93db51149?w=1080&auto=format&fit=crop&q=85",  # Vibrant Gothic stained glass window of Christ
-        "https://images.unsplash.com/photo-1548625149-fc4a29cf7092?w=1080&auto=format&fit=crop&q=85",  # Church altar and glowing sacred chancel
+        {
+            "filename": "icon_theotokos_vladimir.jpg",
+            "url": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Vladimirskaya.jpg",
+            "title": "Theotokos of Vladimir (12th c. Byzantine Masterpiece)",
+        },
+        {
+            "filename": "icon_theotokos_eleousa_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2010.154/2010.154_web.jpg",
+            "title": "Mother of God Virgin Eleousa (Tenderness)",
+        },
+        {
+            "filename": "icon_our_lady_of_kazan.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2021.160/2021.160_web.jpg",
+            "title": "Our Lady of Kazan (Holy Orthodox Icon)",
+        },
+        {
+            "filename": "icon_virgin_and_child_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1967.144/1967.144_web.jpg",
+            "title": "Virgin and Child (Byzantine Icon)",
+        },
     ],
-    # 🌅 Hope & Resurrection
+    # 🕊️ Peace, Hesychasm & Prayer
+    "Peace": [
+        {
+            "filename": "icon_theotokos_vladimir_adoration.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.c/1961.35.c_web.jpg",
+            "title": "Adoration of the Vladimir Mother of God (Triptych Icon)",
+        },
+        {
+            "filename": "icon_virgin_child_angels.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP-14962-001.jpg",
+            "title": "Virgin and Child with Angels (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_virgin_eleousa_portable.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DP-38912-001.jpg",
+            "title": "Portable Icon with the Virgin Eleousa",
+        },
+        {
+            "filename": "icon_holy_trinity_orthodox.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2016.32/2016.32_web.jpg",
+            "title": "The Holy Trinity of Peace",
+        },
+    ],
+    # 🌅 Hope, Resurrection & Anastasis
     "Hope": [
-        "https://images.unsplash.com/photo-1543807535-eceef0bc6599?w=1080&auto=format&fit=crop&q=85",  # Cathedral stained glass with morning light pouring in
-        "https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=1080&auto=format&fit=crop&q=85",  # Grand cathedral vaulted ceiling looking upward
-        "https://images.unsplash.com/photo-1520072959219-c595dc870360?w=1080&auto=format&fit=crop&q=85",  # Cathedral cross in radiant window light
-        "https://images.unsplash.com/photo-1519817914152-22d216bb9170?w=1080&auto=format&fit=crop&q=85",  # Stately church towers and sanctuary arches
+        {
+            "filename": "icon_anastasis_resurrection.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.a/1961.35.a_web.jpg",
+            "title": "The Holy Anastasis (Resurrection & Harrowing of Hades)",
+        },
+        {
+            "filename": "icon_christ_savior_fresco.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP-1410-001.jpg",
+            "title": "Christ the Savior in Glory with Angels",
+        },
+        {
+            "filename": "icon_byzantine_nativity.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DT119.jpg",
+            "title": "Nativity & Staurotheke (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Risen Christ Blessing the Faithful",
+        },
     ],
-    # 🏰 Strength & Fortress
+    # 🏰 Strength, Spiritual Warfare & Holy Martyrs
     "Strength": [
-        "https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=1080&auto=format&fit=crop&q=85",  # Majestic stone cathedral pillars and vaulting
-        "https://images.unsplash.com/photo-1529070538774-1843cb3265df?w=1080&auto=format&fit=crop&q=85",  # Unshakable cross in sanctuary
-        "https://images.unsplash.com/photo-1519817914152-22d216bb9170?w=1080&auto=format&fit=crop&q=85",  # Historic stone cathedral arches
-        "https://images.unsplash.com/photo-1438032005730-c779502df39b?w=1080&auto=format&fit=crop&q=85",  # Grand church sanctuary and nave
+        {
+            "filename": "icon_st_george_ethiopian_tewahedo.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ao/web-large/68.128_a.JPG",
+            "title": "Saint George the Victorious (Ethiopian Orthodox Icon)",
+        },
+        {
+            "filename": "icon_saint_demetrios_warrior.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/cl/web-large/DT11266.jpg",
+            "title": "Saint Demetrios the Great Martyr (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_crucifixion_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.b/1961.35.b_web.jpg",
+            "title": "The Holy Crucifixion (Byzantine Triptych Icon)",
+        },
+        {
+            "filename": "icon_staurotheke_true_cross.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DT119.jpg",
+            "title": "The Unconquerable Weapon of the Cross",
+        },
     ],
-    # 🕯️ Comfort & Presence
+    # 🕯️ Comfort, Maternal Care & Consolation
     "Comfort": [
-        "https://images.unsplash.com/photo-1518241353330-0f7941c2d9b5?w=1080&auto=format&fit=crop&q=85",  # Warm glowing church prayer candles
-        "https://images.unsplash.com/photo-1563245372-f21724e3856d?w=1080&auto=format&fit=crop&q=85",  # Sanctuary vigil candles in quiet chapel
-        "https://images.unsplash.com/photo-1504052434569-70ad5836ab65?w=1080&auto=format&fit=crop&q=85",  # Open Holy Scripture pages in warm light
-        "https://images.unsplash.com/photo-1544717305-2782549b5136?w=1080&auto=format&fit=crop&q=85",  # Quiet devotional study with Holy Bible
+        {
+            "filename": "icon_theotokos_eleousa_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2010.154/2010.154_web.jpg",
+            "title": "Virgin of Consolation & Tenderness (Eleousa)",
+        },
+        {
+            "filename": "icon_theotokos_vladimir.jpg",
+            "url": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Vladimirskaya.jpg",
+            "title": "Theotokos of Vladimir Intercessor",
+        },
+        {
+            "filename": "icon_our_lady_of_kazan.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2021.160/2021.160_web.jpg",
+            "title": "Our Lady of Kazan (Protectress of the Faithful)",
+        },
+        {
+            "filename": "icon_virgin_and_child_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1967.144/1967.144_web.jpg",
+            "title": "Holy Theotokos with the Christ Child",
+        },
     ],
-    # 📜 Wisdom & Sermon Word
+    # 📜 Wisdom, Holy Gospels & The Divine Word
     "Wisdom": [
-        "https://images.unsplash.com/photo-1544717302-de2939b7ef71?w=1080&auto=format&fit=crop&q=85",  # Open Holy Bible on pulpit lectern for preaching
-        "https://images.unsplash.com/photo-1504052434569-70ad5836ab65?w=1080&auto=format&fit=crop&q=85",  # Open Bible scripture text up close
-        "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=1080&auto=format&fit=crop&q=85",  # Historic biblical texts & theological library
-        "https://images.unsplash.com/photo-1455390582262-044cdead277a?w=1080&auto=format&fit=crop&q=85",  # Sacred scripture writing & study
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Christ the Logos & Wisdom of God",
+        },
+        {
+            "filename": "icon_holy_trinity_orthodox.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2016.32/2016.32_web.jpg",
+            "title": "The Holy Trinity (Divine Mystery & Wisdom)",
+        },
+        {
+            "filename": "icon_theotokos_vladimir_adoration.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.c/1961.35.c_web.jpg",
+            "title": "Patristic Adoration of the Word of God",
+        },
+        {
+            "filename": "icon_anastasis_resurrection.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.a/1961.35.a_web.jpg",
+            "title": "The Wisdom of the Cross & Resurrection",
+        },
     ],
-    # 🎺 Joy & Worship
-    "Joy": [
-        "https://images.unsplash.com/photo-1519817650390-64a93db51149?w=1080&auto=format&fit=crop&q=85",  # Radiant stained glass with rich colorful light
-        "https://images.unsplash.com/photo-1543807535-eceef0bc6599?w=1080&auto=format&fit=crop&q=85",  # Sunlight illuminating stained glass rosette
-        "https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=1080&auto=format&fit=crop&q=85",  # Morning light shining across sanctuary pews
-        "https://images.unsplash.com/photo-1548625149-fc4a29cf7092?w=1080&auto=format&fit=crop&q=85",  # Brightly lit church altar and chancel
-    ],
-    # 🙌 Gratitude & Praise
-    "Gratitude": [
-        "https://images.unsplash.com/photo-1438032005730-c779502df39b?w=1080&auto=format&fit=crop&q=85",  # Church sanctuary ready for Sunday worship
-        "https://images.unsplash.com/photo-1519817650390-64a93db51149?w=1080&auto=format&fit=crop&q=85",  # Cathedral stained glass artwork
-        "https://images.unsplash.com/photo-1514897575457-c4db467cf78e?w=1080&auto=format&fit=crop&q=85",  # Cross standing in radiant chapel light
-        "https://images.unsplash.com/photo-1544717302-de2939b7ef71?w=1080&auto=format&fit=crop&q=85",  # Open Bible ready for sermon message
-    ],
-    # ✝️ Forgiveness & The Cross
-    "Forgiveness": [
-        "https://images.unsplash.com/photo-1514897575457-c4db467cf78e?w=1080&auto=format&fit=crop&q=85",  # Holy Cross in church chapel
-        "https://images.unsplash.com/photo-1529070538774-1843cb3265df?w=1080&auto=format&fit=crop&q=85",  # Cross at front of sanctuary
-        "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=1080&auto=format&fit=crop&q=85",  # Classical religious painting of Christ
-        "https://images.unsplash.com/photo-1518241353330-0f7941c2d9b5?w=1080&auto=format&fit=crop&q=85",  # Church altar candles during prayer
-    ],
-    # 🧭 Guidance & The Word
-    "Guidance": [
-        "https://images.unsplash.com/photo-1544717302-de2939b7ef71?w=1080&auto=format&fit=crop&q=85",  # Holy Bible on pulpit lectern
-        "https://images.unsplash.com/photo-1504052434569-70ad5836ab65?w=1080&auto=format&fit=crop&q=85",  # Open scripture guiding life's path
-        "https://images.unsplash.com/photo-1544717305-2782549b5136?w=1080&auto=format&fit=crop&q=85",  # Reading God's Word in quiet study
-        "https://images.unsplash.com/photo-1505686994434-e3cc5abf1330?w=1080&auto=format&fit=crop&q=85",  # Sunbeams shining through church arches
-    ],
-    # 🛡️ Protection & Refuge
-    "Protection": [
-        "https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=1080&auto=format&fit=crop&q=85",  # Grand cathedral stone arches & sanctuary
-        "https://images.unsplash.com/photo-1529070538774-1843cb3265df?w=1080&auto=format&fit=crop&q=85",  # Cross standing in sacred chapel
-        "https://images.unsplash.com/photo-1519817914152-22d216bb9170?w=1080&auto=format&fit=crop&q=85",  # Mighty church fortress & cathedral
-        "https://images.unsplash.com/photo-1438032005730-c779502df39b?w=1080&auto=format&fit=crop&q=85",  # Church sanctuary refuge
-    ],
-    # 👑 Praise & Majesty
+    # 👑 Praise, Majesty & Doxology
     "Praise": [
-        "https://images.unsplash.com/photo-1519817650390-64a93db51149?w=1080&auto=format&fit=crop&q=85",  # Stained glass window in grand cathedral
-        "https://images.unsplash.com/photo-1543807535-eceef0bc6599?w=1080&auto=format&fit=crop&q=85",  # Cathedral stained glass radiating light
-        "https://images.unsplash.com/photo-1548625149-fc4a29cf7092?w=1080&auto=format&fit=crop&q=85",  # Glowing sanctuary altar in worship
-        "https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=1080&auto=format&fit=crop&q=85",  # Majestic vaulted cathedral ceiling
+        {
+            "filename": "icon_holy_trinity_orthodox.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2016.32/2016.32_web.jpg",
+            "title": "Holy Trinity (Father, Son, and Holy Spirit)",
+        },
+        {
+            "filename": "icon_anastasis_resurrection.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.a/1961.35.a_web.jpg",
+            "title": "Triumphant Anastasis (Christ Treading Down Death)",
+        },
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Christ Pantocrator (Ruler of All)",
+        },
+        {
+            "filename": "icon_st_george_ethiopian_tewahedo.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ao/web-large/68.128_a.JPG",
+            "title": "Saints & Angels Praising the King of Kings",
+        },
     ],
-    # 📖 General Christian Sermon & Scripture
+    # ✝️ Forgiveness, The Cross & Atonement
+    "Forgiveness": [
+        {
+            "filename": "icon_crucifixion_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.b/1961.35.b_web.jpg",
+            "title": "The Holy Crucifixion of Christ",
+        },
+        {
+            "filename": "icon_staurotheke_true_cross.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DT119.jpg",
+            "title": "The Holy Cross of Forgiveness & Redemption",
+        },
+        {
+            "filename": "icon_theotokos_vladimir.jpg",
+            "url": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Vladimirskaya.jpg",
+            "title": "Theotokos Intercession for Mercy",
+        },
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Christ the Merciful Judge",
+        },
+    ],
+    # 🧭 Guidance, Hodegetria & Divine Light
+    "Guidance": [
+        {
+            "filename": "icon_theotokos_eleousa_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2010.154/2010.154_web.jpg",
+            "title": "Theotokos Hodegetria (She who shows the Way to Christ)",
+        },
+        {
+            "filename": "icon_st_george_ethiopian_tewahedo.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ao/web-large/68.128_a.JPG",
+            "title": "Saint George Guiding & Protecting the Faithful",
+        },
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Christ the True Light of the World",
+        },
+        {
+            "filename": "icon_our_lady_of_kazan.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2021.160/2021.160_web.jpg",
+            "title": "Holy Guidance of the Mother of God",
+        },
+    ],
+    # 🛡️ Protection, Holy Warriors & Archangels
+    "Protection": [
+        {
+            "filename": "icon_our_lady_of_kazan.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2021.160/2021.160_web.jpg",
+            "title": "Our Lady of Kazan (Holy Protectress)",
+        },
+        {
+            "filename": "icon_st_george_ethiopian_tewahedo.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ao/web-large/68.128_a.JPG",
+            "title": "Saint George Slaying the Dragon (Ethiopian Icon)",
+        },
+        {
+            "filename": "icon_saint_demetrios_byzantine.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/cl/web-large/DT11266.jpg",
+            "title": "Saint Demetrios the Great Martyr Defender",
+        },
+        {
+            "filename": "icon_staurotheke_true_cross.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DT119.jpg",
+            "title": "The Holy Cross Invincible Shield",
+        },
+    ],
+    # ☦️ General Orthodox Iconography Collection
     "General": [
-        "https://images.unsplash.com/photo-1544717302-de2939b7ef71?w=1080&auto=format&fit=crop&q=85",  # Open Holy Bible on sermon pulpit
-        "https://images.unsplash.com/photo-1529070538774-1843cb3265df?w=1080&auto=format&fit=crop&q=85",  # Wooden cross in church sanctuary
-        "https://images.unsplash.com/photo-1438032005730-c779502df39b?w=1080&auto=format&fit=crop&q=85",  # Church sanctuary pews & altar
-        "https://images.unsplash.com/photo-1519817650390-64a93db51149?w=1080&auto=format&fit=crop&q=85",  # Stained glass window in cathedral
-        "https://images.unsplash.com/photo-1504052434569-70ad5836ab65?w=1080&auto=format&fit=crop&q=85",  # Open Holy Bible pages
-        "https://images.unsplash.com/photo-1518241353330-0f7941c2d9b5?w=1080&auto=format&fit=crop&q=85",  # Sacred church candles
+        {
+            "filename": "icon_christ_pantocrator_blessing.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ep/web-large/DP218061.jpg",
+            "title": "Christ Pantocrator (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_theotokos_vladimir.jpg",
+            "url": "https://upload.wikimedia.org/wikipedia/commons/0/0a/Vladimirskaya.jpg",
+            "title": "Theotokos of Vladimir (12th c. Byzantine Icon)",
+        },
+        {
+            "filename": "icon_holy_trinity_orthodox.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2016.32/2016.32_web.jpg",
+            "title": "The Holy Trinity (Orthodox Icon)",
+        },
+        {
+            "filename": "icon_anastasis_resurrection.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.a/1961.35.a_web.jpg",
+            "title": "The Holy Anastasis (Resurrection of Christ)",
+        },
+        {
+            "filename": "icon_theotokos_eleousa_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2010.154/2010.154_web.jpg",
+            "title": "Virgin Eleousa (Mother of God)",
+        },
+        {
+            "filename": "icon_st_george_ethiopian_tewahedo.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/ao/web-large/68.128_a.JPG",
+            "title": "Saint George (Ethiopian Orthodox Icon)",
+        },
+        {
+            "filename": "icon_our_lady_of_kazan.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/2021.160/2021.160_web.jpg",
+            "title": "Our Lady of Kazan Icon",
+        },
+        {
+            "filename": "icon_crucifixion_byzantine.jpg",
+            "url": "https://openaccess-cdn.clevelandart.org/1961.35.b/1961.35.b_web.jpg",
+            "title": "The Holy Crucifixion (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_saint_demetrios_byzantine.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/cl/web-large/DT11266.jpg",
+            "title": "Saint Demetrios (Byzantine Icon)",
+        },
+        {
+            "filename": "icon_staurotheke_true_cross.jpg",
+            "url": "https://images.metmuseum.org/CRDImages/md/web-large/DT119.jpg",
+            "title": "Byzantine Staurotheke & True Cross",
+        },
     ],
+}
+
+# Compatibility alias
+CHRISTIAN_THEME_IMAGES: dict[str, list[str]] = {
+    theme: [item["url"] for item in items]
+    for theme, items in ORTHODOX_ICONS.items()
 }
 
 
 class ImageService:
-    """Provides methods to select and retrieve Christian religious wallpapers."""
+    """Provides methods to select and retrieve strictly authentic Byzantine and Orthodox Christian icons."""
 
     @staticmethod
-    def get_verse_image_url(
+    def get_verse_image_item(
         topic: Optional[str] = None,
         seed: Optional[int] = None,
-    ) -> str:
-        """
-        Retrieves a high-quality religious Christian image URL (sermon, church, Bible, cross, stained glass).
-        Matches topic if available; otherwise falls back to General collection.
-        Uses seed (e.g. day of year) for deterministic daily delivery when provided.
-        """
-        matched_pool = CHRISTIAN_THEME_IMAGES.get("General", [])
+    ) -> dict[str, str]:
+        """Returns the dictionary with filename, url, and title of authentic Byzantine icon."""
+        matched_pool = ORTHODOX_ICONS.get("General", [])
 
         if topic:
             topic_clean = topic.strip().title()
-            if topic_clean in CHRISTIAN_THEME_IMAGES:
-                matched_pool = CHRISTIAN_THEME_IMAGES[topic_clean]
+            if topic_clean in ORTHODOX_ICONS:
+                matched_pool = ORTHODOX_ICONS[topic_clean]
             else:
-                for key, urls in CHRISTIAN_THEME_IMAGES.items():
+                for key, items in ORTHODOX_ICONS.items():
                     if key.lower() in topic.lower() or topic.lower() in key.lower():
-                        matched_pool = urls
+                        matched_pool = items
                         break
 
         if not matched_pool:
-            matched_pool = CHRISTIAN_THEME_IMAGES["General"]
+            matched_pool = ORTHODOX_ICONS["General"]
 
         if seed is not None:
             idx = seed % len(matched_pool)
             return matched_pool[idx]
 
         return random.choice(matched_pool)
+
+    @staticmethod
+    def get_verse_image_url(
+        topic: Optional[str] = None,
+        seed: Optional[int] = None,
+    ) -> str:
+        """Retrieves an authentic Orthodox icon image URL."""
+        item = ImageService.get_verse_image_item(topic=topic, seed=seed)
+        return item.get("url", "")
+
+    @staticmethod
+    def get_verse_image_path(
+        topic: Optional[str] = None,
+        seed: Optional[int] = None,
+    ) -> Optional[str]:
+        """
+        Returns local icon filepath from data/wallpapers for 100% reliable local uploads.
+        """
+        item = ImageService.get_verse_image_item(topic=topic, seed=seed)
+        filename = item.get("filename")
+        if filename:
+            local_file = WALLPAPERS_DIR / filename
+            if local_file.exists() and local_file.stat().st_size > 1000:
+                return str(local_file)
+
+        # Fallback to any valid local icon file
+        for pattern in ["icon_*.jpg"]:
+            matches = [f for f in WALLPAPERS_DIR.glob(pattern) if f.stat().st_size > 1000]
+            if matches:
+                return str(matches[0])
+        return None
+
+    @staticmethod
+    def get_verse_icon_title(
+        topic: Optional[str] = None,
+        seed: Optional[int] = None,
+    ) -> str:
+        """Returns the sacred title/subject of the matched Byzantine icon."""
+        item = ImageService.get_verse_image_item(topic=topic, seed=seed)
+        return item.get("title", "Sacred Byzantine Icon")
 
 
 # Singleton instance

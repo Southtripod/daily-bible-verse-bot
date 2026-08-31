@@ -1,15 +1,17 @@
-"""Bible service for fetching verses online and accessing offline datasets."""
+"""Bible service for fetching verses online and accessing offline datasets with high-performance caching."""
 
 import json
 import random
 import logging
 import datetime
+import asyncio
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Optional, Any
+from collections import OrderedDict
 import aiohttp
 from config import Config
-from bible_books import find_book, get_book_by_id, BookInfo
+from bible_books import find_book, get_book_by_id, get_adjacent_chapter, BookInfo
 from image_service import image_service
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,8 @@ class BibleVerse:
     topic: Optional[str] = None
     reflection: Optional[str] = None
     image_url: Optional[str] = None
+    image_path: Optional[str] = None
+    icon_title: Optional[str] = None
     source: str = "curated"
 
     def clean_text(self) -> str:
@@ -48,96 +52,195 @@ class BibleChapter:
 
 
 class BibleService:
-    """Provides methods to look up Bible verses via API and offline fallback."""
+    """Provides ultra-fast methods to look up Bible verses via memory cache, API, and offline fallback."""
 
     def __init__(self, data_file: Optional[Path] = None):
         self.data_file = data_file or DATA_PATH
+        self._curated_by_ref: dict[str, dict[str, Any]] = {}
         self.curated_verses: list[dict[str, Any]] = self._load_curated_data()
+        
+        # High-performance in-memory LRU caches
+        self._verse_cache: OrderedDict[tuple[str, str], BibleVerse] = OrderedDict()
+        self._chapter_cache: OrderedDict[tuple[str, int, str], BibleChapter] = OrderedDict()
+        self._daily_cache: dict[tuple[str, str], BibleVerse] = {}
+        
+        # Persistent HTTP ClientSession for connection reuse and keep-alive
+        self._session: Optional[aiohttp.ClientSession] = None
+        self._MAX_VERSE_CACHE = 1000
+        self._MAX_CHAPTER_CACHE = 300
 
     def _load_curated_data(self) -> list[dict[str, Any]]:
-        """Loads curated offline verses from JSON."""
+        """Loads curated offline verses from JSON and creates O(1) hash index."""
         if not self.data_file.exists():
             logger.warning(f"Curated verses file not found at {self.data_file}")
             return []
         try:
             with open(self.data_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data if isinstance(data, list) else []
+                if isinstance(data, list):
+                    for item in data:
+                        ref = item.get("reference", "")
+                        norm_ref = ref.replace(" ", "").lower()
+                        self._curated_by_ref[norm_ref] = item
+                        bk = item.get("book", "").replace(" ", "").lower()
+                        ch = item.get("chapter", "")
+                        v = item.get("verse", "")
+                        if bk and ch and v:
+                            self._curated_by_ref[f"{bk}{ch}:{v}"] = item
+                    return data
+                return []
         except Exception as e:
             logger.error(f"Error loading curated verses: {e}")
             return []
+
+    async def _get_session(self) -> aiohttp.ClientSession:
+        """Returns or creates a persistent aiohttp ClientSession with connection pooling."""
+        if self._session is None or self._session.closed:
+            connector = aiohttp.TCPConnector(
+                limit=100,
+                limit_per_host=20,
+                keepalive_timeout=60.0,
+                ttl_dns_cache=300,
+            )
+            timeout = aiohttp.ClientTimeout(total=4.0, connect=1.5, sock_read=3.0)
+            self._session = aiohttp.ClientSession(
+                connector=connector,
+                timeout=timeout,
+                headers={"User-Agent": "DailyBibleBot/1.0 (https://github.com)"},
+            )
+        return self._session
+
+    async def close(self) -> None:
+        """Closes the persistent HTTP session."""
+        if self._session and not self._session.closed:
+            await self._session.close()
+
+    def _cache_verse(self, cache_key: tuple[str, str], verse: BibleVerse) -> None:
+        """Stores a verse in the LRU cache."""
+        if cache_key in self._verse_cache:
+            self._verse_cache.move_to_end(cache_key)
+        self._verse_cache[cache_key] = verse
+        if len(self._verse_cache) > self._MAX_VERSE_CACHE:
+            self._verse_cache.popitem(last=False)
+
+    def _cache_chapter(self, cache_key: tuple[str, int, str], chapter: BibleChapter) -> None:
+        """Stores a chapter in the LRU cache."""
+        if cache_key in self._chapter_cache:
+            self._chapter_cache.move_to_end(cache_key)
+        self._chapter_cache[cache_key] = chapter
+        if len(self._chapter_cache) > self._MAX_CHAPTER_CACHE:
+            self._chapter_cache.popitem(last=False)
 
     async def get_verse_by_reference(
         self, reference: str, translation: str = "web"
     ) -> Optional[BibleVerse]:
         """
         Fetches any Bible verse by reference (e.g. 'John 3:16', 'Psalm 23:1-4').
-        Tries online bible-api.com first, falls back to offline database if offline.
+        Checks in-memory cache and curated dataset for instant 0ms responses,
+        falling back to fast online API with persistent connection pooling.
         """
         clean_ref = reference.strip()
+        norm_ref = clean_ref.replace(" ", "").lower()
         trans_key = translation.lower()
+        cache_key = (norm_ref, trans_key)
 
-        # 1. Try fetching from free online bible-api.com
+        # 1. In-memory cache hit
+        if cache_key in self._verse_cache:
+            self._verse_cache.move_to_end(cache_key)
+            return self._verse_cache[cache_key]
+
+        # 2. If standard WEB translation, check curated verses for instant 0ms response
+        curated_match = self._find_curated_by_ref(clean_ref)
+        if trans_key in ("web", "web (offline)", "kjv (offline)") and curated_match:
+            topic = curated_match.get("topic")
+            image_url = image_service.get_verse_image_url(topic=topic)
+            image_path = image_service.get_verse_image_path(topic=topic)
+            icon_title = image_service.get_verse_icon_title(topic=topic)
+            verse_obj = BibleVerse(
+                reference=curated_match.get("reference", clean_ref),
+                text=curated_match.get("text", ""),
+                translation="WEB",
+                topic=topic,
+                reflection=curated_match.get("reflection"),
+                image_url=image_url,
+                image_path=image_path,
+                icon_title=icon_title,
+                source="curated",
+            )
+            self._cache_verse(cache_key, verse_obj)
+            return verse_obj
+
+        # 3. Fast Online API Fetch with Connection Pooling
         url = f"https://bible-api.com/{clean_ref}?translation={trans_key}"
-        headers = {"User-Agent": "DailyBibleBot/1.0 (https://github.com)"}
         try:
-            async with aiohttp.ClientSession(
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=8)
-            ) as session:
-                async with session.get(url) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        text = data.get("text", "").strip()
-                        api_ref = data.get("reference", clean_ref)
-                        trans_name = data.get("translation_name", trans_key.upper())
-                        if text:
-                            # Check if we have a reflection in our curated list for this reference
-                            curated_match = self._find_curated_by_ref(clean_ref)
-                            topic = curated_match.get("topic") if curated_match else None
-                            reflection = (
-                                curated_match.get("reflection")
-                                if curated_match
-                                else None
-                            )
-                            image_url = image_service.get_verse_image_url(topic=topic)
-                            return BibleVerse(
-                                reference=api_ref,
-                                text=text,
-                                translation=trans_name,
-                                topic=topic,
-                                reflection=reflection,
-                                image_url=image_url,
-                                source="api",
-                            )
+            session = await self._get_session()
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    text = data.get("text", "").strip()
+                    api_ref = data.get("reference", clean_ref)
+                    trans_name = data.get("translation_name", trans_key.upper())
+                    if text:
+                        topic = curated_match.get("topic") if curated_match else None
+                        reflection = (
+                            curated_match.get("reflection")
+                            if curated_match
+                            else None
+                        )
+                        image_url = image_service.get_verse_image_url(topic=topic)
+                        image_path = image_service.get_verse_image_path(topic=topic)
+                        icon_title = image_service.get_verse_icon_title(topic=topic)
+                        verse_obj = BibleVerse(
+                            reference=api_ref,
+                            text=text,
+                            translation=trans_name,
+                            topic=topic,
+                            reflection=reflection,
+                            image_url=image_url,
+                            image_path=image_path,
+                            icon_title=icon_title,
+                            source="api",
+                        )
+                        self._cache_verse(cache_key, verse_obj)
+                        return verse_obj
         except Exception as e:
             logger.warning(
-                f"Online Bible API request failed for '{clean_ref}': {e}. Falling back to offline data."
+                f"Online Bible API request failed for '{clean_ref}': {e}. Using offline fallback."
             )
 
-        # 2. Offline fallback from curated dataset
-        curated_match = self._find_curated_by_ref(clean_ref)
+        # 4. Offline fallback from curated dataset
         if curated_match:
             topic = curated_match.get("topic")
             image_url = image_service.get_verse_image_url(topic=topic)
-            return BibleVerse(
+            image_path = image_service.get_verse_image_path(topic=topic)
+            icon_title = image_service.get_verse_icon_title(topic=topic)
+            verse_obj = BibleVerse(
                 reference=curated_match.get("reference", clean_ref),
                 text=curated_match.get("text", ""),
                 translation="WEB (Offline)",
                 topic=topic,
                 reflection=curated_match.get("reflection"),
                 image_url=image_url,
+                image_path=image_path,
+                icon_title=icon_title,
                 source="offline",
             )
+            self._cache_verse(cache_key, verse_obj)
+            return verse_obj
 
         return None
 
     def _find_curated_by_ref(self, reference: str) -> Optional[dict[str, Any]]:
-        """Finds a verse in local curated database by reference."""
+        """Finds a verse in local curated database in O(1) time or fuzzy scan."""
         normalized_query = reference.replace(" ", "").lower()
+        # Direct hash index lookup
+        if normalized_query in self._curated_by_ref:
+            return self._curated_by_ref[normalized_query]
+
+        # Substring search fallback
         for item in self.curated_verses:
             item_ref = item.get("reference", "").replace(" ", "").lower()
-            if normalized_query == item_ref or normalized_query in item_ref:
+            if normalized_query in item_ref or item_ref in normalized_query:
                 return item
         return None
 
@@ -148,11 +251,17 @@ class BibleService:
     ) -> BibleVerse:
         """
         Returns the daily verse for a given date.
-        Uses a deterministic day-of-year selector so all users receive the same Verse of the Day,
-        with full offline fallback.
+        Cached by (date, translation) for instantaneous delivery across all users.
         """
         if date_obj is None:
             date_obj = datetime.date.today()
+
+        date_key = date_obj.isoformat()
+        trans_key = translation.lower()
+        daily_key = (date_key, trans_key)
+
+        if daily_key in self._daily_cache:
+            return self._daily_cache[daily_key]
 
         day_of_year = date_obj.timetuple().tm_yday
 
@@ -165,41 +274,55 @@ class BibleService:
             topic = item.get("topic")
             reflection = item.get("reflection")
             image_url = image_service.get_verse_image_url(topic=topic, seed=day_of_year)
+            image_path = image_service.get_verse_image_path(topic=topic, seed=day_of_year)
+            icon_title = image_service.get_verse_icon_title(topic=topic, seed=day_of_year)
 
-            # Attempt to fetch in user's preferred translation if not standard
-            if translation.lower() != "web":
+            # Attempt to fetch in user's preferred translation if not standard WEB
+            if trans_key != "web":
                 online_verse = await self.get_verse_by_reference(ref, translation)
                 if online_verse:
                     online_verse.topic = topic
                     online_verse.reflection = reflection
                     online_verse.image_url = image_url
+                    online_verse.image_path = image_path
+                    online_verse.icon_title = icon_title
+                    self._daily_cache[daily_key] = online_verse
                     return online_verse
 
-            return BibleVerse(
+            daily_verse = BibleVerse(
                 reference=ref,
                 text=offline_text,
                 translation="WEB",
                 topic=topic,
                 reflection=reflection,
                 image_url=image_url,
+                image_path=image_path,
+                icon_title=icon_title,
                 source="curated",
             )
+            self._daily_cache[daily_key] = daily_verse
+            return daily_verse
 
         # Fallback default if curated file is missing
-        return BibleVerse(
+        icon_title = image_service.get_verse_icon_title(topic="Love", seed=day_of_year)
+        fallback = BibleVerse(
             reference="John 3:16",
             text="For God so loved the world, that he gave his one and only Son, that whoever believes in him should not perish, but have eternal life.",
             translation="WEB",
             topic="Love",
             reflection="God's love for you is eternal and unconditional.",
             image_url=image_service.get_verse_image_url(topic="Love", seed=day_of_year),
+            image_path=image_service.get_verse_image_path(topic="Love", seed=day_of_year),
+            icon_title=icon_title,
             source="fallback",
         )
+        self._daily_cache[daily_key] = fallback
+        return fallback
 
     async def get_random_verse(
         self, topic: Optional[str] = None, translation: str = "web"
     ) -> BibleVerse:
-        """Returns a random verse, optionally filtered by topic."""
+        """Returns a random verse, optionally filtered by topic, with instant response."""
         candidates = self.curated_verses
         if topic:
             topic_lower = topic.strip().lower()
@@ -220,6 +343,8 @@ class BibleService:
             chosen_topic = selected.get("topic")
             reflection = selected.get("reflection")
             image_url = image_service.get_verse_image_url(topic=chosen_topic)
+            image_path = image_service.get_verse_image_path(topic=chosen_topic)
+            icon_title = image_service.get_verse_icon_title(topic=chosen_topic)
 
             # Try online fetch for preferred translation if requested
             if translation.lower() != "web":
@@ -228,6 +353,8 @@ class BibleService:
                     online_verse.topic = chosen_topic
                     online_verse.reflection = reflection
                     online_verse.image_url = image_url
+                    online_verse.image_path = image_path
+                    online_verse.icon_title = icon_title
                     return online_verse
 
             return BibleVerse(
@@ -237,9 +364,12 @@ class BibleService:
                 topic=chosen_topic,
                 reflection=reflection,
                 image_url=image_url,
+                image_path=image_path,
+                icon_title=icon_title,
                 source="curated",
             )
 
+        icon_title = image_service.get_verse_icon_title(topic="Strength")
         return BibleVerse(
             reference="Philippians 4:13",
             text="I can do all things through Christ, who strengthens me.",
@@ -247,6 +377,8 @@ class BibleService:
             topic="Strength",
             reflection="Trust in Christ's strength whenever you feel weak.",
             image_url=image_service.get_verse_image_url(topic="Strength"),
+            image_path=image_service.get_verse_image_path(topic="Strength"),
+            icon_title=icon_title,
             source="fallback",
         )
 
@@ -290,25 +422,28 @@ class BibleService:
     @staticmethod
     def format_verse_html(
         verse: BibleVerse,
-        title: str = "📖 Scripture",
+        title: str = "☦️ Holy Scripture",
         include_reflection: bool = True,
     ) -> str:
-        """Formats a BibleVerse object into an aesthetic HTML message for Telegram."""
+        """Formats a BibleVerse object into an aesthetic Orthodox Christian message for Telegram."""
         text = verse.clean_text()
         ref = verse.reference
         trans = verse.translation
 
-        lines = [f"✨ <b>{title}</b> ✨\n"]
+        lines = [f"☦️ <b>{title}</b> ☦️\n"]
         lines.append(f'<i>"{text}"</i>\n')
         lines.append(f"📍 <b>{ref}</b> <code>({trans})</code>")
 
         if verse.topic:
-            lines.append(f"🏷️ <i>Topic: {verse.topic}</i>")
+            lines.append(f"🏷️ <i>Spiritual Theme: {verse.topic}</i>")
+
+        if verse.icon_title:
+            lines.append(f"🖼️ <i>Sacred Icon: {verse.icon_title}</i>")
 
         if include_reflection and verse.reflection:
-            lines.append(f"\n💡 <b>Daily Reflection:</b>\n{verse.reflection}")
+            lines.append(f"\n🕯️ <b>Orthodox Reflection & Contemplation:</b>\n{verse.reflection}")
 
-        lines.append("\n🌿 <i>Have a blessed day in the Lord!</i>")
+        lines.append("\n🌿 <i>Glory to the Father, and to the Son, and to the Holy Spirit. Amen. ☦️</i>")
         return "\n".join(lines)
 
     async def get_chapter(
@@ -319,7 +454,7 @@ class BibleService:
     ) -> Optional[BibleChapter]:
         """
         Fetches a full Bible chapter by book name/id and chapter number.
-        Tries online bible-api.com, falling back to curated verses or offline text if unavailable.
+        Uses in-memory LRU cache and connection pooling for instant reading speed.
         """
         book_info = find_book(book_query)
         if not book_info:
@@ -327,41 +462,45 @@ class BibleService:
 
         chapter_num = max(1, min(chapter_num, book_info.chapters))
         trans_key = translation.lower()
+        cache_key = (book_info.id, chapter_num, trans_key)
 
-        # 1. Query online API
+        # 1. In-memory cache hit
+        if cache_key in self._chapter_cache:
+            self._chapter_cache.move_to_end(cache_key)
+            return self._chapter_cache[cache_key]
+
+        # 2. Query online API with persistent session
         url = f"https://bible-api.com/{book_info.name}+{chapter_num}?translation={trans_key}"
-        headers = {"User-Agent": "DailyBibleBot/1.0 (https://github.com)"}
         try:
-            async with aiohttp.ClientSession(
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=8)
-            ) as session:
-                async with session.get(url) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        verses_raw = data.get("verses", [])
-                        trans_name = data.get("translation_name", trans_key.upper())
-                        verses = []
-                        for v in verses_raw:
-                            verses.append({
-                                "verse": v.get("verse", len(verses) + 1),
-                                "text": " ".join(v.get("text", "").split()).strip(),
-                            })
-                        if verses:
-                            return BibleChapter(
-                                book=book_info.name,
-                                book_id=book_info.id,
-                                chapter=chapter_num,
-                                verses=verses,
-                                translation=trans_name,
-                                source="api",
-                            )
+            session = await self._get_session()
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    verses_raw = data.get("verses", [])
+                    trans_name = data.get("translation_name", trans_key.upper())
+                    verses = []
+                    for v in verses_raw:
+                        verses.append({
+                            "verse": v.get("verse", len(verses) + 1),
+                            "text": " ".join(v.get("text", "").split()).strip(),
+                        })
+                    if verses:
+                        chapter_obj = BibleChapter(
+                            book=book_info.name,
+                            book_id=book_info.id,
+                            chapter=chapter_num,
+                            verses=verses,
+                            translation=trans_name,
+                            source="api",
+                        )
+                        self._cache_chapter(cache_key, chapter_obj)
+                        return chapter_obj
         except Exception as e:
             logger.warning(
                 f"Online chapter fetch failed for '{book_info.name} {chapter_num}': {e}. Trying offline data."
             )
 
-        # 2. Offline fallback from curated data
+        # 3. Offline fallback from curated data
         matching_verses = []
         for item in self.curated_verses:
             if (
@@ -374,7 +513,7 @@ class BibleService:
                 })
 
         if matching_verses:
-            return BibleChapter(
+            chapter_obj = BibleChapter(
                 book=book_info.name,
                 book_id=book_info.id,
                 chapter=chapter_num,
@@ -382,9 +521,10 @@ class BibleService:
                 translation="WEB (Offline)",
                 source="offline",
             )
+            self._cache_chapter(cache_key, chapter_obj)
+            return chapter_obj
 
-        # 3. Fallback when chapter has no pre-cached text
-        return BibleChapter(
+        chapter_obj = BibleChapter(
             book=book_info.name,
             book_id=book_info.id,
             chapter=chapter_num,
@@ -397,6 +537,38 @@ class BibleService:
             translation="WEB (Offline)",
             source="fallback",
         )
+        self._cache_chapter(cache_key, chapter_obj)
+        return chapter_obj
+
+    async def prefetch_adjacent_chapters(
+        self, book_id: str, chapter_num: int, translation: str = "web"
+    ) -> None:
+        """Asynchronously pre-fetches next and previous chapters in background."""
+        try:
+            prev_info, next_info = get_adjacent_chapter(book_id, chapter_num)
+            trans_key = translation.lower()
+            tasks = []
+            if next_info:
+                next_b, next_c = next_info
+                if (next_b, next_c, trans_key) not in self._chapter_cache:
+                    tasks.append(self.get_chapter(next_b, next_c, translation))
+            if prev_info:
+                prev_b, prev_c = prev_info
+                if (prev_b, prev_c, trans_key) not in self._chapter_cache:
+                    tasks.append(self.get_chapter(prev_b, prev_c, translation))
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+        except Exception as e:
+            logger.debug(f"Background prefetch notice: {e}")
+
+    async def warm_cache(self) -> None:
+        """Pre-warms today's daily verse and popular starting chapters on startup."""
+        try:
+            await self.get_daily_verse()
+            for b_id, ch in [("john", 1), ("psalms", 23), ("romans", 8), ("genesis", 1)]:
+                await self.get_chapter(b_id, ch)
+        except Exception as e:
+            logger.debug(f"Cache warming notice: {e}")
 
     @staticmethod
     def format_chapter_pages(

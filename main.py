@@ -16,6 +16,7 @@ from config import Config
 from database import db
 from bible_service import bible_service
 from scheduler import VerseScheduler
+from keep_alive import keep_alive
 
 # Import handlers
 from handlers.start import start_command, help_command
@@ -87,7 +88,10 @@ async def post_init(application: Application) -> None:
     scheduler = VerseScheduler(application.bot)
     scheduler.start()
     application.bot_data["scheduler"] = scheduler
-    logger.info("Daily Bible Verse Bot started and listening for updates!")
+
+    # Pre-warm Bible cache in background
+    asyncio.create_task(bible_service.warm_cache())
+    logger.info("Daily Bible Verse Bot started, cache pre-warmed, and listening for updates!")
 
 
 async def post_shutdown(application: Application) -> None:
@@ -95,6 +99,7 @@ async def post_shutdown(application: Application) -> None:
     scheduler = application.bot_data.get("scheduler")
     if scheduler:
         scheduler.stop()
+    await bible_service.close()
     logger.info("Daily Bible Verse Bot stopped.")
 
 
@@ -221,6 +226,9 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(topic_callback_handler, pattern="^top:"))
     application.add_handler(CallbackQueryHandler(bookmark_toggle_callback, pattern="^(bm:|unbm:|bm_pg:)"))
     application.add_handler(CallbackQueryHandler(settings_callback_handler, pattern="^(cfg_|sel_)"))
+
+    # Start keep-alive web server for hosting platforms (Render, UptimeRobot, etc.)
+    keep_alive()
 
     # Start Polling
     logger.info("Starting Telegram Bot long-polling...")

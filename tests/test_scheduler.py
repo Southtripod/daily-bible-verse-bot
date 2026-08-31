@@ -10,11 +10,11 @@ from database import db
 def test_build_verse_keyboard():
     """Verify inline keyboard structure."""
     kb_unbookmarked = build_verse_keyboard("John 3:16", is_bookmarked=False)
-    assert kb_unbookmarked.inline_keyboard[0][0].text == "⭐ Bookmark"
+    assert kb_unbookmarked.inline_keyboard[0][0].text == "⭐ Save to Treasury"
     assert kb_unbookmarked.inline_keyboard[0][0].callback_data == "bm:John 3:16"
 
     kb_bookmarked = build_verse_keyboard("John 3:16", is_bookmarked=True)
-    assert kb_bookmarked.inline_keyboard[0][0].text == "❤️ Saved"
+    assert kb_bookmarked.inline_keyboard[0][0].text == "❤️ In Treasury"
     assert kb_bookmarked.inline_keyboard[0][0].callback_data == "unbm:John 3:16"
 
 

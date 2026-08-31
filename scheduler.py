@@ -3,6 +3,7 @@
 import asyncio
 import datetime
 import logging
+from pathlib import Path
 from typing import Optional
 from telegram import Bot, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.error import Forbidden, BadRequest, TelegramError
@@ -17,17 +18,17 @@ logger = logging.getLogger(__name__)
 
 def build_verse_keyboard(reference: str, is_bookmarked: bool = False) -> InlineKeyboardMarkup:
     """Builds interactive action buttons for a verse."""
-    bm_text = "❤️ Saved" if is_bookmarked else "⭐ Bookmark"
+    bm_text = "❤️ In Treasury" if is_bookmarked else "⭐ Save to Treasury"
     bm_data = f"unbm:{reference}" if is_bookmarked else f"bm:{reference}"
 
     keyboard = [
         [
             InlineKeyboardButton(bm_text, callback_data=bm_data),
-            InlineKeyboardButton("🎲 Another Verse", callback_data="btn_random"),
+            InlineKeyboardButton("🎲 Another Scripture", callback_data="btn_random"),
         ],
         [
-            InlineKeyboardButton("📚 Browse Topics", callback_data="btn_topics"),
-            InlineKeyboardButton("⚙️ Settings", callback_data="btn_settings"),
+            InlineKeyboardButton("📚 Spiritual Themes", callback_data="btn_topics"),
+            InlineKeyboardButton("🔙 Main Menu", callback_data="btn_main_menu"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)
@@ -50,17 +51,28 @@ async def send_daily_verse_to_user(
         verse, title="☀️ Your Daily Bible Verse", include_reflection=True
     )
     images_enabled = bool(user.get("images_enabled", 1)) if user else True
+    has_image = bool(images_enabled and (verse.image_path or verse.image_url))
 
     try:
-        if images_enabled and verse.image_url:
+        if has_image:
             try:
-                await bot.send_photo(
-                    chat_id=user_id,
-                    photo=verse.image_url,
-                    caption=msg_html,
-                    parse_mode="HTML",
-                    reply_markup=keyboard,
-                )
+                if verse.image_path and Path(verse.image_path).exists():
+                    with open(verse.image_path, "rb") as pf:
+                        await bot.send_photo(
+                            chat_id=user_id,
+                            photo=pf,
+                            caption=msg_html,
+                            parse_mode="HTML",
+                            reply_markup=keyboard,
+                        )
+                elif verse.image_url:
+                    await bot.send_photo(
+                        chat_id=user_id,
+                        photo=verse.image_url,
+                        caption=msg_html,
+                        parse_mode="HTML",
+                        reply_markup=keyboard,
+                    )
             except Forbidden:
                 raise
             except Exception as photo_err:

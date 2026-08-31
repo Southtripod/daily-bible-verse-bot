@@ -6,6 +6,7 @@ from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
 from database import db
 from config import Config
+from handlers.common import safe_send_or_edit_text
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ def build_settings_keyboard(user: dict) -> InlineKeyboardMarkup:
     tz_offset = user.get("timezone_offset", 0.0)
     tz_sign = "+" if tz_offset >= 0 else ""
     images_on = bool(user.get("images_enabled", 1))
-    img_toggle_text = "🖼️ Wallpapers: ON" if images_on else "🖼️ Wallpapers: OFF"
+    img_toggle_text = "🖼️ Sacred Icons: ON" if images_on else "📄 Text-Only Mode"
 
     keyboard = [
         [
@@ -46,7 +47,7 @@ def build_settings_keyboard(user: dict) -> InlineKeyboardMarkup:
             ),
         ],
         [
-            InlineKeyboardButton("📖 Today's Verse", callback_data="btn_today"),
+            InlineKeyboardButton("☀️ Today's Verse & Icon", callback_data="btn_today"),
             InlineKeyboardButton("🔙 Main Menu", callback_data="btn_main_menu"),
         ],
     ]
@@ -76,33 +77,24 @@ async def settings_command(
     tz_offset = float(user.get("timezone_offset", 0.0))
     tz_str = f"UTC{'+' if tz_offset >= 0 else ''}{tz_offset:g}"
     images_on = bool(user.get("images_enabled", 1))
-    images_status = "🖼️ Enabled (Pinterest Christian Aesthetics)" if images_on else "📄 Disabled (Text-Only)"
+    images_status = "🖼️ Enabled (Orthodox Icons & Sanctuary Wallpapers)" if images_on else "📄 Disabled (Text-Only)"
 
     settings_text = (
-        "⚙️ <b>Your Daily Bible Verse Settings</b>\n\n"
+        "⚙️ <b>Your Orthodox Daily Scripture Preferences</b>\n\n"
         f"• <b>Status:</b> {status_emoji}\n"
-        f"• <b>Delivery Time:</b> <code>{pref_time}</code>\n"
+        f"• <b>Daily Delivery Time:</b> <code>{pref_time}</code>\n"
         f"• <b>Timezone:</b> <code>{tz_str}</code>\n"
         f"• <b>Translation:</b> <code>{pref_trans}</code>\n"
-        f"• <b>Wallpapers:</b> {images_status}\n\n"
+        f"• <b>Sacred Iconography:</b> {images_status}\n\n"
         "<i>Use the buttons below to change your preferences instantly:</i>"
     )
 
     keyboard = build_settings_keyboard(user)
-
-    if update.message:
-        await update.message.reply_text(
-            text=settings_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
-    elif update.callback_query:
-        await update.callback_query.answer()
-        await update.callback_query.edit_message_text(
-            text=settings_text,
-            parse_mode="HTML",
-            reply_markup=keyboard,
-        )
+    await safe_send_or_edit_text(
+        update=update,
+        text=settings_text,
+        reply_markup=keyboard,
+    )
 
 
 async def subscribe_command(
@@ -294,6 +286,11 @@ async def settings_callback_handler(
     if not query or not query.data:
         return
 
+    try:
+        await query.answer()
+    except Exception:
+        pass
+
     user_id = update.effective_user.id if update.effective_user else 0
     if not user_id:
         return
@@ -304,22 +301,27 @@ async def settings_callback_handler(
         user = db.get_user(user_id) or {}
         new_state = not bool(user.get("is_subscribed", 1))
         db.set_subscription(user_id, new_state)
-        await query.answer(
-            "🔔 Daily verses enabled!" if new_state else "🔕 Daily verses paused."
-        )
+        try:
+            await query.answer(
+                "🔔 Daily verses enabled!" if new_state else "🔕 Daily verses paused."
+            )
+        except Exception:
+            pass
         await settings_command(update, context)
 
     elif data == "cfg_toggle_images":
         user = db.get_user(user_id) or {}
         new_state = not bool(user.get("images_enabled", 1))
         db.set_images_enabled(user_id, new_state)
-        await query.answer(
-            "🖼️ Christian wallpapers enabled!" if new_state else "📄 Text-only mode enabled."
-        )
+        try:
+            await query.answer(
+                "🖼️ Christian wallpapers enabled!" if new_state else "📄 Text-only mode enabled."
+            )
+        except Exception:
+            pass
         await settings_command(update, context)
 
     elif data == "cfg_time_menu":
-        await query.answer()
         times = ["06:00", "07:00", "08:00", "09:00", "12:00", "18:00", "20:00", "22:00"]
         keyboard = []
         row = []
@@ -332,21 +334,32 @@ async def settings_callback_handler(
             keyboard.append(row)
         keyboard.append([InlineKeyboardButton("🔙 Back to Settings", callback_data="btn_settings")])
 
-        await query.edit_message_text(
+        await safe_send_or_edit_text(
+            update,
             "⏰ <b>Select Your Preferred Delivery Time:</b>\n\n"
             "Or type any custom time using <code>/settime HH:MM</code> (e.g. <code>/settime 07:45</code>)",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
+            InlineKeyboardMarkup(keyboard),
         )
 
     elif data.startswith("sel_time:"):
         chosen_time = data.split("sel_time:")[1]
         db.set_delivery_time(user_id, chosen_time)
-        await query.answer(f"Delivery time set to {chosen_time}!")
+        try:
+            await query.answer(f"Delivery time set to {chosen_time}!")
+        except Exception:
+            pass
+        await settings_command(update, context)
+
+    elif data.startswith("sel_trans:"):
+        chosen_code = data.split("sel_trans:")[1]
+        db.set_translation(user_id, chosen_code)
+        try:
+            await query.answer(f"Translation set to {chosen_code.upper()}!")
+        except Exception:
+            pass
         await settings_command(update, context)
 
     elif data == "cfg_trans_menu":
-        await query.answer()
         keyboard = []
         row = []
         for code, name in Config.SUPPORTED_TRANSLATIONS.items():
@@ -359,20 +372,13 @@ async def settings_callback_handler(
             keyboard.append(row)
         keyboard.append([InlineKeyboardButton("🔙 Back to Settings", callback_data="btn_settings")])
 
-        await query.edit_message_text(
+        await safe_send_or_edit_text(
+            update,
             "🌐 <b>Choose Preferred Bible Translation:</b>",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
+            InlineKeyboardMarkup(keyboard),
         )
 
-    elif data.startswith("sel_trans:"):
-        chosen_code = data.split("sel_trans:")[1]
-        db.set_translation(user_id, chosen_code)
-        await query.answer(f"Translation set to {chosen_code.upper()}!")
-        await settings_command(update, context)
-
     elif data == "cfg_tz_menu":
-        await query.answer()
         offsets = [
             ("-8", "UTC-8 (US Pacific)"),
             ("-5", "UTC-5 (US Eastern)"),
@@ -394,11 +400,11 @@ async def settings_callback_handler(
             keyboard.append(row)
         keyboard.append([InlineKeyboardButton("🔙 Back to Settings", callback_data="btn_settings")])
 
-        await query.edit_message_text(
+        await safe_send_or_edit_text(
+            update,
             "🌍 <b>Select Your Timezone:</b>\n\n"
             "Or set any custom offset with <code>/timezone &lt;offset&gt;</code> (e.g. <code>/timezone +3</code>)",
-            parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(keyboard),
+            InlineKeyboardMarkup(keyboard),
         )
 
     elif data.startswith("sel_tz:"):
@@ -406,5 +412,8 @@ async def settings_callback_handler(
         sign = "+" if chosen_tz >= 0 else ""
         tz_name = f"UTC{sign}{chosen_tz:g}"
         db.set_timezone(user_id, chosen_tz, tz_name)
-        await query.answer(f"Timezone set to {tz_name}!")
+        try:
+            await query.answer(f"Timezone set to {tz_name}!")
+        except Exception:
+            pass
         await settings_command(update, context)

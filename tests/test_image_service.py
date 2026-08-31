@@ -56,14 +56,26 @@ def test_get_verse_image_url_matching():
 
 @pytest.mark.asyncio
 async def test_bible_service_attaches_image(service):
-    """Verify get_daily_verse and get_random_verse attach image_url."""
+    """Verify get_daily_verse and get_random_verse attach image_url and local image_path."""
     daily_v = await service.get_daily_verse(date_obj=datetime.date(2026, 8, 29))
     assert daily_v.image_url is not None
     assert daily_v.image_url.startswith("https://")
+    assert daily_v.image_path is not None
+    assert Path(daily_v.image_path).exists()
 
     random_v = await service.get_random_verse(topic="Strength")
     assert random_v.image_url is not None
     assert random_v.image_url.startswith("https://")
+    assert random_v.image_path is not None
+    assert Path(random_v.image_path).exists()
+
+
+def test_get_verse_image_path():
+    """Verify local wallpaper path is returned and valid."""
+    path = image_service.get_verse_image_path(topic="Faith")
+    assert path is not None
+    assert Path(path).exists()
+    assert Path(path).stat().st_size > 0
 
 
 def test_database_images_enabled_preference(temp_db):
